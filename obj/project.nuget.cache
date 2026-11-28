@@ -1,11 +1,15 @@
 {
   "version": 2,
-  "dgSpecHash": "yM5y58waceGMeX7hxIwo4ksvGr8gU+N2E9ABmNzITuUMftI2rzkwAvtJLp5gQQCkfNTx4nbNctgb1FcLIJ4lSQ==",
+  "dgSpecHash": "oLxVPlxjCIgdDe9h2nb8ssh8U46LM/4960xrOqA5FXQusCfnAawn/7wolQ91IHiRt4isAk1KEPjSvY0lEo7J2g==",
   "success": true,
   "projectFilePath": "/home/imran/DotNetProjects/LibraryService/LibraryService.csproj",
   "expectedPackageFiles": [
+    "/home/imran/.nuget/packages/fluentvalidation/11.11.0/fluentvalidation.11.11.0.nupkg.sha512",
+    "/home/imran/.nuget/packages/fluentvalidation.aspnetcore/11.3.1/fluentvalidation.aspnetcore.11.3.1.nupkg.sha512",
+    "/home/imran/.nuget/packages/fluentvalidation.dependencyinjectionextensions/11.11.0/fluentvalidation.dependencyinjectionextensions.11.11.0.nupkg.sha512",
     "/home/imran/.nuget/packages/microsoft.aspnetcore.openapi/8.0.34/microsoft.aspnetcore.openapi.8.0.34.nupkg.sha512",
     "/home/imran/.nuget/packages/microsoft.extensions.apidescription.server/6.0.5/microsoft.extensions.apidescription.server.6.0.5.nupkg.sha512",
+    "/home/imran/.nuget/packages/microsoft.extensions.dependencyinjection.abstractions/2.1.0/microsoft.extensions.dependencyinjection.abstractions.2.1.0.nupkg.sha512",
     "/home/imran/.nuget/packages/microsoft.openapi/1.6.31/microsoft.openapi.1.6.31.nupkg.sha512",
     "/home/imran/.nuget/packages/swashbuckle.aspnetcore/6.6.2/swashbuckle.aspnetcore.6.6.2.nupkg.sha512",
     "/home/imran/.nuget/packages/swashbuckle.aspnetcore.swagger/6.6.2/swashbuckle.aspnetcore.swagger.6.6.2.nupkg.sha512",
