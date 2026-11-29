@@ -28,9 +28,9 @@ public class ApplicationDbContext : DbContext
             .HasIndex(c => c.Name).IsUnique();
 
         modelBuilder.Entity<Book>()
-            .HasIndex(b => b.Isbn).IsUnique().HasFilter("isbn IS NOT NULL");
+            .HasIndex(b => b.Isbn).IsUnique().HasFilter("\"Isbn\" IS NOT NULL");
         modelBuilder.Entity<Book>()
-            .ToTable(t => t.HasCheckConstraint("CK_Book_AvailableCopies", "available_copies <= total_copies"));
+            .ToTable(t => t.HasCheckConstraint("CK_Book_AvailableCopies", "\"AvailableCopies\" <= \"TotalCopies\""));
 
         modelBuilder.Entity<Loan>()
             .HasOne(l => l.User).WithMany(u => u.Loans).HasForeignKey(l => l.UserId).OnDelete(DeleteBehavior.Restrict);
