@@ -19,6 +19,9 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 //PasswordHasher (используем готовый из Identity)
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 
+//JWTService registration
+builder.Services.AddScoped<IJwtService, JwtService>();
+
 //JWT Authentication
 builder.Services.AddAuthentication(options =>
 {
