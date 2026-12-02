@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using LibraryService.Data;
 using LibraryService.DTOs.Loans;
 using LibraryService.Models;
@@ -5,70 +6,67 @@ using LibraryService.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using System.Security.Claims;
 
 namespace LibraryService.Controllers;
 
 [ApiController]
-[Route("api/loans")]
 [Authorize]
 public class LoansController : ControllerBase
 {
     private readonly ApplicationDbContext _context;
-    private readonly IReservationQueueService _queueService;
+    private readonly IReservationQueueService _queue;
 
-    public LoansController(ApplicationDbContext context, IReservationQueueService queueService)
+    public LoansController(ApplicationDbContext context, IReservationQueueService queue)
     {
         _context = context;
-        _queueService = queueService;
+        _queue = queue;
     }
 
-    [HttpPost]
+    private Guid CurrentUserId => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    private string CurrentRole => User.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
+
+    // POST /api/loans
+    [HttpPost("api/loans")]
+    [Authorize(Roles = nameof(UserRole.READER))]
     public async Task<ActionResult<LoanDto>> CreateLoan(CreateLoanRequest request)
     {
-        var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var userId = CurrentUserId;
         var now = DateTime.UtcNow;
 
-        var userRole = User.FindFirstValue(ClaimTypes.Role);
-        if (userRole != nameof(UserRole.READER))
-            return Forbid();
-
-        var activeLoansCount = await _context.Loans
-            .Where(l => l.UserId == userId && l.Status == LoanStatus.ACTIVE)
-            .CountAsync();
-
-        if (activeLoansCount >= 5)
-            return Conflict(new { message = "Loan limit reached (max 5 active loans)" });
-
-        var hasOverdue = await _context.Loans
-            .AnyAsync(l => l.UserId == userId 
-                        && l.Status == LoanStatus.ACTIVE 
-                        && l.DueAt < now);
-
-        if (hasOverdue)
-            return Conflict(new { message = "Cannot create loan: user has overdue loans" });
-
-        var book = await _context.Books.FindAsync(request.BookId);
-        if (book == null)
+        var bookExists = await _context.Books.AnyAsync(b => b.Id == request.BookId);
+        if (!bookExists)
             return NotFound(new { message = "Book not found" });
 
-        await _queueService.MaterializeReservationsStateAsync(request.BookId);
-        await _context.Entry(book).ReloadAsync();
+        var activeCount = await _context.Loans
+            .CountAsync(l => l.UserId == userId && l.Status == LoanStatus.ACTIVE);
+        if (activeCount >= 5)
+            return Conflict(new { message = "Loan limit reached: max 5 active loans" });
 
-        if (book.AvailableCopies == 0)
+        var hasOverdue = await _context.Loans
+            .AnyAsync(l => l.UserId == userId && l.Status == LoanStatus.ACTIVE && l.DueAt < now);
+        if (hasOverdue)
+            return Conflict(new { message = "Blocked: user has overdue loans" });
+
+        await using var tx = await _context.Database.BeginTransactionAsync();
+
+        await _queue.MaterializeReservationsStateAsync(request.BookId);
+
+        var book = await _context.Books.FirstAsync(b => b.Id == request.BookId);
+
+        var ready = await _context.Reservations
+            .FirstOrDefaultAsync(r => r.BookId == request.BookId
+                                   && r.UserId == userId
+                                   && r.Status == ReservationStatus.READY);
+
+        if (ready != null)
         {
-            var readyReservation = await _context.Reservations
-                .FirstOrDefaultAsync(r => r.BookId == request.BookId 
-                                       && r.UserId == userId 
-                                       && r.Status == ReservationStatus.READY);
-
-            if (readyReservation == null)
-                return Conflict(new { message = "Book is not available" });
-
-            readyReservation.Status = ReservationStatus.FULFILLED;
+            ready.Status = ReservationStatus.FULFILLED;
         }
         else
         {
+            if (book.AvailableCopies == 0)
+                return Conflict(new { message = "Book is not available" });
+
             book.AvailableCopies--;
         }
 
@@ -83,6 +81,7 @@ public class LoansController : ControllerBase
 
         _context.Loans.Add(loan);
         await _context.SaveChangesAsync();
+        await tx.CommitAsync();
 
         return Ok(new LoanDto
         {
@@ -91,34 +90,37 @@ public class LoansController : ControllerBase
             UserId = loan.UserId,
             BorrowedAt = loan.BorrowedAt,
             DueAt = loan.DueAt,
+            ReturnedAt = null,
             Status = loan.Status.ToString(),
             IsOverdue = false
         });
     }
 
-    [HttpPost("{id}/return")]
+    // POST /api/loans/{id}/return
+    [HttpPost("api/loans/{id:guid}/return")]
     public async Task<ActionResult<LoanDto>> ReturnLoan(Guid id)
     {
-        var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        var userRole = User.FindFirstValue(ClaimTypes.Role);
+        var userId = CurrentUserId;
         var now = DateTime.UtcNow;
 
-        var loan = await _context.Loans.FindAsync(id);
+        var loan = await _context.Loans.FirstOrDefaultAsync(l => l.Id == id);
         if (loan == null)
             return NotFound(new { message = "Loan not found" });
 
-        if (loan.UserId != userId && userRole != nameof(UserRole.LIBRARIAN))
+        if (loan.UserId != userId && CurrentRole != nameof(UserRole.LIBRARIAN))
             return Forbid();
 
         if (loan.Status == LoanStatus.RETURNED)
             return Conflict(new { message = "Loan already returned" });
 
+        await using var tx = await _context.Database.BeginTransactionAsync();
+
         loan.Status = LoanStatus.RETURNED;
         loan.ReturnedAt = now;
+        await _context.SaveChangesAsync(); 
+        await _queue.MaterializeReservationsStateAsync(loan.BookId);
 
-        await _queueService.MaterializeReservationsStateAsync(loan.BookId);
-
-        await _context.SaveChangesAsync();
+        await tx.CommitAsync();
 
         return Ok(new LoanDto
         {
@@ -129,38 +131,38 @@ public class LoansController : ControllerBase
             DueAt = loan.DueAt,
             ReturnedAt = loan.ReturnedAt,
             Status = loan.Status.ToString(),
-            IsOverdue = loan.DueAt < now
+            IsOverdue = false
         });
     }
 
-    [HttpGet("user/{userId}")]
-    public async Task<ActionResult<List<LoanDto>>> GetUserLoans(Guid userId, [FromQuery] string? filter)
+    // GET /api/users/{id}/loans?filter=active|overdue|history
+    [HttpGet("api/users/{id:guid}/loans")]
+    public async Task<ActionResult<List<UserLoanDto>>> GetUserLoans(Guid id, [FromQuery] string? filter)
     {
-        var currentUserId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        var userRole = User.FindFirstValue(ClaimTypes.Role);
-        var now = DateTime.UtcNow;
-
-        if (currentUserId != userId && userRole != nameof(UserRole.LIBRARIAN))
+        if (CurrentUserId != id && CurrentRole != nameof(UserRole.LIBRARIAN))
             return Forbid();
 
-        var query = _context.Loans
-            .Where(l => l.UserId == userId)
-            .AsQueryable();
+        if (!await _context.Users.AnyAsync(u => u.Id == id))
+            return NotFound(new { message = "User not found" });
 
-        if (filter == "active")
-            query = query.Where(l => l.Status == LoanStatus.ACTIVE);
-        else if (filter == "overdue")
-            query = query.Where(l => l.Status == LoanStatus.ACTIVE && l.DueAt < now);
-        else if (filter == "history")
-            query = query.Where(l => l.Status == LoanStatus.RETURNED);
+        var now = DateTime.UtcNow;
+
+        var query = _context.Loans.Where(l => l.UserId == id);
+
+        query = filter switch
+        {
+            "active" => query.Where(l => l.Status == LoanStatus.ACTIVE),
+            "overdue" => query.Where(l => l.Status == LoanStatus.ACTIVE && l.DueAt < now),
+            "history" => query.Where(l => l.Status == LoanStatus.RETURNED),
+            _ => query
+        };
 
         var loans = await query
             .OrderByDescending(l => l.BorrowedAt)
-            .Select(l => new LoanDto
+            .Select(l => new UserLoanDto
             {
                 Id = l.Id,
-                BookId = l.BookId,
-                UserId = l.UserId,
+                Book = new BookBriefDto { Id = l.Book.Id, Title = l.Book.Title },
                 BorrowedAt = l.BorrowedAt,
                 DueAt = l.DueAt,
                 ReturnedAt = l.ReturnedAt,

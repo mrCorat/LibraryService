@@ -22,51 +22,44 @@ public class ReservationQueueService : IReservationQueueService
     {
         var now = DateTime.UtcNow;
 
-        var expiredReservations = await _context.Reservations
-            .Where(r => r.BookId == bookId 
-                     && r.Status == ReservationStatus.READY 
+        var book = await _context.Books.FirstOrDefaultAsync(b => b.Id == bookId);
+        if (book == null) return;
+
+        var expired = await _context.Reservations
+            .Where(r => r.BookId == bookId
+                     && r.Status == ReservationStatus.READY
+                     && r.ExpiresAt != null
                      && r.ExpiresAt < now)
             .ToListAsync();
 
-        foreach (var reservation in expiredReservations)
-        {
-            reservation.Status = ReservationStatus.EXPIRED;
-        }
+        foreach (var r in expired)
+            r.Status = ReservationStatus.EXPIRED;
+
+        if (expired.Count > 0)
+            await _context.SaveChangesAsync();
+
+        var activeLoans = await _context.Loans
+            .CountAsync(l => l.BookId == bookId && l.Status == LoanStatus.ACTIVE);
 
         var readyCount = await _context.Reservations
-            .Where(r => r.BookId == bookId && r.Status == ReservationStatus.READY)
-            .CountAsync();
+            .CountAsync(r => r.BookId == bookId && r.Status == ReservationStatus.READY);
 
-        var book = await _context.Books.FindAsync(bookId);
-        if (book == null) return;
-
-        var activeLoansCount = await _context.Loans
-            .Where(l => l.BookId == bookId && l.Status == LoanStatus.ACTIVE)
-            .CountAsync();
-        while (true)
+        while (activeLoans + readyCount < book.TotalCopies)
         {
-            if (activeLoansCount + readyCount >= book.TotalCopies)
-                break;
-
-            var nextWaiting = await _context.Reservations
+            var next = await _context.Reservations
                 .Where(r => r.BookId == bookId && r.Status == ReservationStatus.WAITING)
                 .OrderBy(r => r.CreatedAt)
+                .ThenBy(r => r.Id)
                 .FirstOrDefaultAsync();
 
-            if (nextWaiting == null)
-            {
-                var expectedAvailable = book.TotalCopies - activeLoansCount - readyCount;
-                if (book.AvailableCopies < expectedAvailable)
-                {
-                    book.AvailableCopies = expectedAvailable;
-                }
-                break;
-            }
+            if (next == null) break;
 
-            nextWaiting.Status = ReservationStatus.READY;
-            nextWaiting.ExpiresAt = now.AddHours(48);
+            next.Status = ReservationStatus.READY;
+            next.ExpiresAt = now.AddHours(48);
             readyCount++;
         }
+
+        book.AvailableCopies = Math.Max(0, book.TotalCopies - activeLoans - readyCount);
 
         await _context.SaveChangesAsync();
     }
