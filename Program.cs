@@ -23,6 +23,8 @@ builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 //JWTService registration
 builder.Services.AddScoped<IJwtService, JwtService>();
 
+//Reservation Service
+builder.Services.AddScoped<IReservationQueueService, ReservationQueueService>();
 //JWT Authentication
 builder.Services.AddAuthentication(options =>
 {
