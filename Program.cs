@@ -23,6 +23,13 @@ builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 //JWTService registration
 builder.Services.AddScoped<IJwtService, JwtService>();
 
+// HttpClient для Open Library
+builder.Services.AddHttpClient<IOpenLibraryService, OpenLibraryService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.DefaultRequestHeaders.Add("User-Agent", "LibraryService/1.0");
+});
+
 //Reservation Service
 builder.Services.AddScoped<IReservationQueueService, ReservationQueueService>();
 //JWT Authentication
@@ -95,6 +102,7 @@ if (app.Environment.IsDevelopment())
 }
 
 //app.UseHttpsRedirection();
+app.UseMiddleware<LibraryService.Middleware.OpenLibraryExceptionMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
