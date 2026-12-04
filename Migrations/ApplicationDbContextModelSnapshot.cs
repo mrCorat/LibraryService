@@ -95,7 +95,7 @@ namespace LibraryService.Migrations
 
                     b.HasIndex("AuthorId");
 
-                    b.ToTable("BookAuthor");
+                    b.ToTable("BookAuthors");
                 });
 
             modelBuilder.Entity("LibraryService.Models.BookCategory", b =>
@@ -110,7 +110,7 @@ namespace LibraryService.Migrations
 
                     b.HasIndex("CategoryId");
 
-                    b.ToTable("BookCategory");
+                    b.ToTable("BookCategories");
                 });
 
             modelBuilder.Entity("LibraryService.Models.Category", b =>
