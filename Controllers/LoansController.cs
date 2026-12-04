@@ -47,7 +47,12 @@ public class LoansController : ControllerBase
         if (hasOverdue)
             return Conflict(new { message = "Blocked: user has overdue loans" });
 
-        await using var tx = await _context.Database.BeginTransactionAsync();
+        var hasActiveLoanForThisBook = await _context.Loans
+    		.AnyAsync(l => l.UserId == userId && l.BookId == request.BookId && l.Status == LoanStatus.ACTIVE);
+
+	if (hasActiveLoanForThisBook) return Conflict(new { message = "You already have an active loan for this book" });
+
+	await using var tx = await _context.Database.BeginTransactionAsync();
 
         await _queue.MaterializeReservationsStateAsync(request.BookId);
 
