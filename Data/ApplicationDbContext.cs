@@ -13,6 +13,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<Book> Books => Set<Book>();
     public DbSet<Loan> Loans => Set<Loan>();
     public DbSet<Reservation> Reservations => Set<Reservation>();
+    public DbSet<BookAuthor> BookAuthors => Set<BookAuthor>();
+    public DbSet<BookCategory> BookCategories => Set<BookCategory>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

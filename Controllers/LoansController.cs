@@ -173,4 +173,45 @@ public class LoansController : ControllerBase
 
         return Ok(loans);
     }
+
+    //GET api/loans/all
+    [HttpGet("api/loans/all")]
+    [Authorize(Roles = nameof(UserRole.LIBRARIAN))]
+	public async Task<ActionResult<List<UserLoanDto>>> GetAllLoans(
+                                             [FromQuery] string? filter,
+                                             [FromQuery] int page = 1,
+                                             [FromQuery] int limit = 20)
+        {
+            if (page < 1) page = 1;
+	    if (limit < 1 || limit > 100) limit = 20;
+
+	    var now = DateTime.UtcNow;
+	    var query = _context.Loans.AsQueryable();
+
+	    query = filter switch
+	    {
+	        "active" => query.Where(l => l.Status == LoanStatus.ACTIVE),
+	        "overdue" => query.Where(l => l.Status == LoanStatus.ACTIVE && l.DueAt < now),
+	        "history" => query.Where(l => l.Status == LoanStatus.RETURNED),
+	        _ => query
+            };
+
+            var loans = await query
+                   .OrderByDescending(l => l.BorrowedAt)
+                   .Skip((page - 1) * limit)
+                   .Take(limit)
+                   .Select(l => new UserLoanDto
+                   {
+            		Id = l.Id,
+            		Book = new BookBriefDto { Id = l.Book.Id, Title = l.Book.Title },
+            		BorrowedAt = l.BorrowedAt,
+            		DueAt = l.DueAt,
+            		ReturnedAt = l.ReturnedAt,
+            		Status = l.Status.ToString(),
+            		IsOverdue = l.Status == LoanStatus.ACTIVE && l.DueAt < now
+        	    })
+        	    .ToListAsync();
+
+    	     return Ok(loans);
+    	}
 }

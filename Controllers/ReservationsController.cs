@@ -138,4 +138,55 @@ public class ReservationsController : ControllerBase
         ExpiresAt = r.ExpiresAt,
         Status = r.Status.ToString()
     };
+
+    // GET /api/reservations/all — только LIBRARIAN
+    [HttpGet("api/reservations/all")]
+    [Authorize(Roles = nameof(UserRole.LIBRARIAN))]
+    public async Task<ActionResult<List<ReservationDto>>> GetAllReservations(
+                                              [FromQuery] string? filter,
+                                              [FromQuery] int page = 1,
+                                              [FromQuery] int limit = 20)
+    {
+         if (page < 1) page = 1;
+         if (limit < 1 || limit > 100) limit = 20;
+
+         var bookIds = await _context.Reservations
+             .Where(r => r.Status == ReservationStatus.WAITING || r.Status == ReservationStatus.READY)
+             .Select(r => r.BookId)
+             .Distinct()
+             .ToListAsync();
+
+         foreach (var bookId in bookIds)
+         await _queue.MaterializeReservationsStateAsync(bookId);
+
+         var query = _context.Reservations.AsQueryable();
+
+         query = filter switch
+        {
+              "waiting" => query.Where(r => r.Status == ReservationStatus.WAITING),
+              "ready" => query.Where(r => r.Status == ReservationStatus.READY),
+              "fulfilled" => query.Where(r => r.Status == ReservationStatus.FULFILLED),
+              "cancelled" => query.Where(r => r.Status == ReservationStatus.CANCELLED),
+              "expired" => query.Where(r => r.Status == ReservationStatus.EXPIRED),
+              _ => query
+        };
+
+        var reservations = await query
+             .OrderByDescending(r => r.CreatedAt)
+             .Skip((page - 1) * limit)
+             .Take(limit)
+             .Select(r => new ReservationDto
+        {
+            Id = r.Id,
+            BookId = r.BookId,
+            UserId = r.UserId,
+            CreatedAt = r.CreatedAt,
+            ExpiresAt = r.ExpiresAt,
+            Status = r.Status.ToString()
+        })
+             .ToListAsync();
+
+        return Ok(reservations);
+    }
+
 }
